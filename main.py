@@ -5,6 +5,9 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
+from functions.get_files_info import schema_get_files_info
+from prompts import system_prompt
+
 
 def main():
     load_dotenv()
@@ -14,10 +17,14 @@ def main():
     parser.add_argument("prompt", type=str, help="User prompt")
     parser.add_argument("--verbose", action="store_true", help="Enable verbose output")
     args = parser.parse_args()
+    available_functions = types.Tool(function_declarations=[schema_get_files_info])
     messages = [types.Content(role="user", parts=[types.Part(text=args.prompt)])]
     response = client.models.generate_content(
         model="gemini-2.5-flash",
         contents=messages,
+        config=types.GenerateContentConfig(
+            tools=[available_functions], system_instruction=system_prompt
+        ),
     )
     if args.verbose:
         print(f"User prompt: {args.prompt}")
@@ -26,7 +33,11 @@ def main():
             print(f"Response tokens: {response.usage_metadata.candidates_token_count}")
         else:
             raise RuntimeError("failed API request")
-    print(response.text)
+    if response.function_calls is not None:
+        for fcall in response.function_calls:
+            print(f"Calling function: {fcall.name}({fcall.args})")
+    else:
+        print(response.text)
 
 
 if __name__ == "__main__":
