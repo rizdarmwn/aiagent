@@ -63,33 +63,53 @@ def main():
         ]
     )
     messages = [types.Content(role="user", parts=[types.Part(text=args.prompt)])]
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        contents=messages,
-        config=types.GenerateContentConfig(
-            tools=[available_functions], system_instruction=system_prompt
-        ),
-    )
-    if args.verbose:
-        print(f"User prompt: {args.prompt}")
-        if response.usage_metadata is not None:
-            print(f"Prompt tokens: {response.usage_metadata.prompt_token_count}")
-            print(f"Response tokens: {response.usage_metadata.candidates_token_count}")
-        else:
-            raise RuntimeError("failed API request")
-    if response.function_calls is not None:
-        for fcall in response.function_calls:
-            call_response = call_function(fcall)
-            if call_response:
-                parts_lst = []
-                if call_response.parts is None:
-                    raise Exception("failed to return the response")
-                parts_lst.append(call_response.parts[0])
-                if args.verbose:
-                    print(f"-> {call_response.parts[0].function_response.response}")
-
-    else:
-        print(response.text)
+    try:
+        for _ in range(20):
+            response = client.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=messages,
+                config=types.GenerateContentConfig(
+                    tools=[available_functions], system_instruction=system_prompt
+                ),
+            )
+            if response.candidates:
+                for c in response.candidates:
+                    if c.content:
+                        messages.append(c.content)
+            if (not response.function_calls) and response.text:
+                print(response.text)
+                break
+            if args.verbose:
+                print(f"User prompt: {args.prompt}")
+                if response.usage_metadata is not None:
+                    print(
+                        f"Prompt tokens: {response.usage_metadata.prompt_token_count}"
+                    )
+                    print(
+                        f"Response tokens: {response.usage_metadata.candidates_token_count}"
+                    )
+                else:
+                    raise RuntimeError("failed API request")
+            if response.function_calls is not None:
+                for fcall in response.function_calls:
+                    call_response = call_function(fcall, args.verbose)
+                    if call_response:
+                        parts_lst = []
+                        if (
+                            not call_response.parts
+                            and not call_response.parts[0].function_response
+                        ):
+                            raise Exception("failed to return the response")
+                        parts_lst.append(call_response.parts[0])
+                        if args.verbose:
+                            print(
+                                f"-> {call_response.parts[0].function_response.response}"
+                            )
+                        messages.append(types.Content(role="user", parts=parts_lst))
+            if response.text:
+                print(response.text)
+    except Exception as e:
+        print(f"Error: {e}")
 
 
 if __name__ == "__main__":
